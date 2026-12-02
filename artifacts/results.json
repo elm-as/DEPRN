@@ -1,0 +1,233 @@
+{
+  "project": "DEPRN",
+  "dataset": {
+    "source": "FDIC BankFind Call Reports (all insured institutions) + FRED FEDFUNDS, H.8 weekly deposits, FDIC national rates",
+    "bank_quarters": 109127,
+    "banks": 4912,
+    "first_quarter": "2019-12-31",
+    "last_quarter": "2025-12-31",
+    "banks_with_cycle_beta": 4149
+  },
+  "primary_kpis": {
+    "fed_funds_change_pct": 5.25,
+    "industry_cycle_beta": 0.4414,
+    "bank_median_beta": 0.3254,
+    "national_savings_beta": 0.0743,
+    "national_cd12m_beta": 0.3295,
+    "beta_driver_r_squared": 0.4131,
+    "best_runoff_model": "Logistic Funding-Mix EWS",
+    "best_runoff_oot_auc": 0.6609,
+    "runoff_incidence_q5_vs_q1": 3.1,
+    "total_eve_gain_bn": 591.3,
+    "eve_shock_bps": 200
+  },
+  "industry_lag_cumulative_betas": [
+    0.1685,
+    0.3512,
+    0.3291,
+    0.3806,
+    0.4452
+  ],
+  "beta_drivers": [
+    {
+      "driver": "uninsured_share",
+      "coefficient": 0.18929,
+      "std_error": 0.03655,
+      "p_value": 0.0
+    },
+    {
+      "driver": "demand_share",
+      "coefficient": -0.01186,
+      "std_error": 0.03653,
+      "p_value": 0.7454
+    },
+    {
+      "driver": "mmda_share",
+      "coefficient": 0.08367,
+      "std_error": 0.03257,
+      "p_value": 0.01019
+    },
+    {
+      "driver": "time_share",
+      "coefficient": 0.47679,
+      "std_error": 0.03748,
+      "p_value": 0.0
+    },
+    {
+      "driver": "securities_to_assets",
+      "coefficient": -0.31522,
+      "std_error": 0.02465,
+      "p_value": 0.0
+    },
+    {
+      "driver": "log_assets",
+      "coefficient": 0.02395,
+      "std_error": 0.00375,
+      "p_value": 0.0
+    }
+  ],
+  "runoff_models": [
+    {
+      "model_name": "Uninsured Share Only (naive)",
+      "oot_roc_auc": 0.6072,
+      "oot_pr_auc": 0.1494,
+      "top_decile_capture_pct": 19.67,
+      "base_rate_pct": 9.33
+    },
+    {
+      "model_name": "Logistic Funding-Mix EWS",
+      "oot_roc_auc": 0.6609,
+      "oot_pr_auc": 0.186,
+      "top_decile_capture_pct": 23.25,
+      "base_rate_pct": 9.33
+    },
+    {
+      "model_name": "LightGBM Funding-Mix EWS",
+      "oot_roc_auc": 0.6582,
+      "oot_pr_auc": 0.1882,
+      "top_decile_capture_pct": 24.08,
+      "base_rate_pct": 9.33
+    }
+  ],
+  "runoff_by_uninsured_quintile": [
+    {
+      "quintile": "Q1 (lowest)",
+      "uninsured_share_median_pct": 12.24,
+      "runoff_incidence_pct": 5.916,
+      "weighted_growth_pct": 0.977,
+      "n_banks": 862
+    },
+    {
+      "quintile": "Q2",
+      "uninsured_share_median_pct": 19.83,
+      "runoff_incidence_pct": 6.969,
+      "weighted_growth_pct": -1.756,
+      "n_banks": 861
+    },
+    {
+      "quintile": "Q3",
+      "uninsured_share_median_pct": 26.158,
+      "runoff_incidence_pct": 10.337,
+      "weighted_growth_pct": -0.87,
+      "n_banks": 861
+    },
+    {
+      "quintile": "Q4",
+      "uninsured_share_median_pct": 32.961,
+      "runoff_incidence_pct": 12.544,
+      "weighted_growth_pct": 0.103,
+      "n_banks": 861
+    },
+    {
+      "quintile": "Q5 (highest)",
+      "uninsured_share_median_pct": 46.22,
+      "runoff_incidence_pct": 18.329,
+      "weighted_growth_pct": -1.165,
+      "n_banks": 862
+    }
+  ],
+  "runoff_logistic_coefficients": [
+    {
+      "feature": "uninsured_share",
+      "standardized_coefficient": 0.3848
+    },
+    {
+      "feature": "log_assets",
+      "standardized_coefficient": -0.3048
+    },
+    {
+      "feature": "rate_gap_pct",
+      "standardized_coefficient": 0.257
+    },
+    {
+      "feature": "demand_share",
+      "standardized_coefficient": 0.1206
+    },
+    {
+      "feature": "securities_to_assets",
+      "standardized_coefficient": -0.1143
+    },
+    {
+      "feature": "mmda_share",
+      "standardized_coefficient": 0.1035
+    },
+    {
+      "feature": "deposit_growth_pct",
+      "standardized_coefficient": 0.0908
+    },
+    {
+      "feature": "equity_to_assets",
+      "standardized_coefficient": 0.0376
+    },
+    {
+      "feature": "time_share",
+      "standardized_coefficient": -0.0217
+    },
+    {
+      "feature": "savings_share",
+      "standardized_coefficient": -0.0165
+    }
+  ],
+  "nmd_segments": [
+    {
+      "segment": "Retail-heavy (<20% uninsured)",
+      "basel_category": "retail_transactional",
+      "n_banks": 1261,
+      "deposits_bn": 1448.8,
+      "median_beta": 0.2821,
+      "stress_runoff_pct": 25.38,
+      "core_share_pct": 74.62,
+      "behavioural_maturity_years": 5.0,
+      "eve_gain_bn": 77.6
+    },
+    {
+      "segment": "Mixed (20-40% uninsured)",
+      "basel_category": "retail_non_transactional",
+      "n_banks": 2040,
+      "deposits_bn": 3701.3,
+      "median_beta": 0.3266,
+      "stress_runoff_pct": 22.58,
+      "core_share_pct": 70.0,
+      "behavioural_maturity_years": 4.5,
+      "eve_gain_bn": 157.0
+    },
+    {
+      "segment": "Wholesale-heavy (>40% uninsured)",
+      "basel_category": "wholesale",
+      "n_banks": 664,
+      "deposits_bn": 14905.1,
+      "median_beta": 0.4017,
+      "stress_runoff_pct": 37.43,
+      "core_share_pct": 50.0,
+      "behavioural_maturity_years": 4.0,
+      "eve_gain_bn": 356.7
+    }
+  ],
+  "hyperparameters": {
+    "first_quarter": "2019-12-31",
+    "last_quarter": "2025-12-31",
+    "cycle_start_quarter": "2021-12-31",
+    "cycle_peak_quarter": "2024-06-30",
+    "runoff_threshold_pct": 5.0,
+    "runoff_train_quarters": [
+      "2022-03-31",
+      "2022-06-30",
+      "2022-09-30"
+    ],
+    "runoff_test_quarters": [
+      "2022-12-31",
+      "2023-03-31",
+      "2023-06-30"
+    ],
+    "min_deposits_thousand": 50000.0,
+    "distributed_lags": 4,
+    "runoff_stress_percentile": 99.0,
+    "eve_shock_bps": 200,
+    "seed": 42
+  },
+  "figures": [
+    "deprn_deposit_beta_cycle.png",
+    "deprn_runoff_2023.png",
+    "deprn_nmd_core_eve.png"
+  ]
+}
