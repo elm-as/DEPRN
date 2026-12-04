@@ -35,14 +35,21 @@
 ## Table of Contents
 
 1. [ALM Problem & Protocol](#alm-problem--protocol)
-2. [System Architecture](#system-architecture)
-3. [Variable Dictionary & Hyperparameters](#variable-dictionary--hyperparameters)
-4. [Deposit Betas of the 2022–2024 Cycle](#deposit-betas-of-the-20222024-cycle)
-5. [Runoff Early Warning Across the 2023 Bank Runs](#runoff-early-warning-across-the-2023-bank-runs)
-6. [Basel IRRBB Non-Maturity Deposit Treatment](#basel-irrbb-non-maturity-deposit-treatment)
-7. [Visual Evidence & Interactive Dashboard](#visual-evidence--interactive-dashboard)
-8. [Quickstart & Reproduction](#quickstart--reproduction)
-9. [Scientific Conclusion](#scientific-conclusion)
+2. [Key Contributions](#key-contributions)
+3. [Tech Stack](#tech-stack)
+4. [System Architecture](#system-architecture)
+5. [Variable Dictionary & Hyperparameters](#variable-dictionary--hyperparameters)
+6. [Mathematical Formulation](#mathematical-formulation)
+7. [Deposit Betas of the 2022–2024 Cycle](#deposit-betas-of-the-20222024-cycle)
+8. [Runoff Early Warning Across the 2023 Bank Runs](#runoff-early-warning-across-the-2023-bank-runs)
+9. [Basel IRRBB Non-Maturity Deposit Treatment](#basel-irrbb-non-maturity-deposit-treatment)
+10. [Visual Evidence & Interactive Dashboard](#visual-evidence--interactive-dashboard)
+11. [Quickstart & Reproduction](#quickstart--reproduction)
+12. [Project Structure](#project-structure)
+13. [Scientific Conclusion](#scientific-conclusion)
+14. [Roadmap](#roadmap)
+15. [FAQ](#faq)
+16. [Author](#author)
 
 ---
 
@@ -53,6 +60,33 @@ Non-maturity deposits (checking, savings, money-market accounts) are contractual
 1. **Real regulatory data**: all FDIC-insured institutions' Call Reports via the public BankFind API (deposits, uninsured deposits, YTD deposit interest expense, deposit mix, securities, equity), plus FRED Fed funds, H.8 weekly deposits of large vs small banks, and FDIC national posted rates.
 2. **Correct accounting**: Call Report interest expense is year-to-date; it is de-cumulated within each year and a missing quarter yields `NaN` instead of a silently inflated cost. Banks below $50M of deposits are excluded.
 3. **Out-of-time early warning**: the runoff classifier is trained on quarters starting 2022Q1–Q3 and tested on 2022Q4–2023Q2 starts, so it never sees the SVB quarter. Transitions with |growth| > 50% (mergers, charter changes) are discarded.
+
+---
+
+## Key Contributions
+
+| Component | Implementation | Impact |
+|---|---|---|
+| **FDIC + FRED Deposit Loader** | BankFind `financials` API for every insured bank over 25 quarters; FRED `FEDFUNDS`, H.8 large / small bank deposits (`DPSLCBW027SBOG`, `DPSSCBW027SBOG`), FDIC national savings (`SNDR`) and 12-month CD (`NDR12MCD`) rates | Full US banking system, public data |
+| **YTD De-Cumulation** | Quarterly interest expense recovered from year-to-date Call Report figures, `NaN` when a quarter is missing | No silently doubled deposit costs |
+| **Bank Cycle Betas** | Change in deposit cost / change in Fed funds from 2021Q4 to 2024Q2, clipped to [-0.25, 1.50], drivers measured at cycle start | 4,149 bank betas with pre-determined drivers |
+| **Beta Drivers + Distributed Lags** | WLS weighted by $\sqrt{\text{deposits}}$ with HC1 errors; industry OLS of $\Delta$cost on current and lagged $\Delta$Fed funds | Funding mix explains 41% of beta dispersion |
+| **Runoff Early Warning** | Naive uninsured-share score, logistic and LightGBM on funding mix, trained before SVB | OOT AUC 0.66 across the 2023 runs |
+| **Basel NMD Engine** | Segments by uninsured share, p99 stressed 4-quarter runoff, core share with BCBS 368 caps, behavioural maturity, EVE under +200 bps | Value of the deposit franchise as a rate hedge |
+
+---
+
+## Tech Stack
+
+| Layer | Tools |
+|---|---|
+| **Language & Shell** | Python 3.10+, PowerShell (`run.ps1`) |
+| **Data** | `urllib` (FDIC BankFind API, FRED CSV), `pandas`, `numpy` |
+| **Econometrics** | `statsmodels` (WLS with HC1, OLS distributed lags) |
+| **Models** | `scikit-learn` (`LogisticRegression`), `lightgbm` |
+| **Visualization** | `matplotlib` (300 DPI PNG), `plotly` (HTML dashboard) |
+| **Notebook** | `jupyter`, `nbconvert` |
+| **Testing** | `pytest` (11 tests: YTD de-cumulation, betas, runoff labels, NMD caps, `ELMAS.md` AST audit) |
 
 ---
 
@@ -75,6 +109,24 @@ flowchart LR
     style F fill:#FEE2E2,stroke:#B91C1C,color:#0F172A
 ```
 
+### Out-of-Time Runoff Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant F as FDIC Call Reports (25 quarters)
+    participant P as Panel Builder
+    participant T as Train: starts 2022Q1-Q3
+    participant M as Logistic / LightGBM EWS
+    participant O as Test: starts 2022Q4-2023Q2
+    F->>P: De-cumulate YTD interest expense, deposit mix, growth
+    P->>P: Drop banks < $50M and |growth| > 50% transitions
+    P->>T: Features at quarter t, label = deposits fall > 5% at t+1
+    T->>M: Fit on pre-SVB transitions only
+    P->>O: Same features, quarters around March 2023
+    M-->>O: ROC-AUC, PR-AUC, top-decile capture
+```
+
 ---
 
 ## Variable Dictionary & Hyperparameters
@@ -95,6 +147,36 @@ flowchart LR
 | `runoff_train_quarters` / `runoff_test_quarters` | `2022Q1–Q3` / `2022Q4–2023Q2` | Out-of-time split around the March 2023 runs |
 | `runoff_stress_percentile` | `99` | Percentile of worst 4-quarter outflow used as stressed runoff |
 | `eve_shock_bps` | `200` | Parallel IRRBB shock |
+
+---
+
+## Mathematical Formulation
+
+### 1. Quarterly Deposit Cost
+
+$$\text{IE}_{q} = \text{EDEP}^{\text{YTD}}_{q} - \text{EDEP}^{\text{YTD}}_{q-1} \ (\text{same year}), \qquad \text{cost}_{q} = 4 \cdot \frac{\text{IE}_{q}}{\overline{\text{DEP}}_{q}}$$
+
+### 2. Cycle Deposit Beta
+
+$$\beta_i = \frac{\text{cost}_{i,\,2024Q2} - \text{cost}_{i,\,2021Q4}}{\text{FF}_{2024Q2} - \text{FF}_{2021Q4}}$$
+
+Drivers: $\beta_i = \gamma_0 + \gamma^\top x_{i,\,2021Q4} + \varepsilon_i$, estimated by WLS with weights $\sqrt{\text{DEP}_i}$ and HC1 standard errors.
+
+### 3. Industry Distributed-Lag Pass-Through
+
+$$\Delta \text{cost}_t = \alpha + \sum_{k=0}^{4} \delta_k\, \Delta \text{FF}_{t-k} + u_t, \qquad \text{cumulative beta after } K \text{ quarters} = \sum_{k=0}^{K} \delta_k$$
+
+### 4. Runoff Label
+
+$$y_{i,t} = \mathbb{1}\left[\frac{\text{DEP}_{i,t+1} - \text{DEP}_{i,t}}{\text{DEP}_{i,t}} < -5\%\right]$$
+
+### 5. NMD Economic Value under +200 bps
+
+For a segment with deposits $D$, core share $c$ (capped by BCBS 368), beta $\beta$ and behavioural maturity $M$:
+
+$$\Delta \text{EVE} \approx D \cdot c \cdot (1 - \beta) \cdot M \cdot 0.02$$
+
+where $c = \min(1 - \text{stressed runoff}_{p99},\ \text{Basel cap})$.
 
 ---
 
@@ -176,11 +258,58 @@ EVE gain = deposits × core share × (1 − β) × behavioural maturity × 200 b
 ## Quickstart & Reproduction
 
 ```powershell
+# Install dependencies
+C:\Users\elmas\AppData\Local\Programs\Python\Python310\python.exe -m pip install -r requirements.txt
+
+# Full pipeline, then the test suite
 .\run.ps1
 C:\Users\elmas\AppData\Local\Programs\Python\Python310\python.exe -m pytest -v
 ```
 
 The first run downloads 25 quarters from the FDIC API (about 2–3 minutes) and the FRED series into `data/raw/` (git-ignored).
+
+---
+
+## Project Structure
+
+```text
+DEPRN/
+├── artifacts/
+│   ├── dashboard.html                     # Plotly HTML dashboard
+│   └── results.json                       # Full metrics export
+├── data/
+│   └── raw/                               # Cached FDIC / FRED downloads (git-ignored)
+├── images/
+│   ├── deprn_deposit_beta_cycle.png
+│   ├── deprn_nmd_core_eve.png
+│   └── deprn_runoff_2023.png
+├── notebooks/
+│   └── deprn_deposit_beta_runoff_study.ipynb
+├── src/
+│   ├── core/
+│   │   ├── deprn_config.py                # API URLs, FRED series, cycle dates, Basel caps
+│   │   └── deprn_contracts.py             # Typed domain contracts
+│   ├── ingestion/
+│   │   └── fdic_fred_deposit_loader.py    # 25-quarter FDIC panel + FRED series
+│   ├── features/
+│   │   └── deposit_panel_features.py      # YTD de-cumulation, deposit cost, mix
+│   ├── modeling/
+│   │   ├── deposit_beta_models.py         # Cycle betas, WLS drivers, distributed lags
+│   │   └── deposit_runoff_models.py       # OOT runoff early warning
+│   ├── evaluation/
+│   │   └── nmd_irrbb_evaluation.py        # Basel NMD segments, core share, EVE
+│   └── visualization/
+│       ├── deprn_plotly_dashboard.py
+│       └── deprn_static_figures.py
+├── tests/
+│   ├── test_deprn_betas_runoff_nmd.py
+│   └── test_elmas_compliance.py
+├── ELMAS.md                               # ElmasCore development charter
+├── main.py                                # Orchestrator
+├── pytest.ini
+├── requirements.txt
+└── run.ps1                                # One-click runner
+```
 
 ---
 
@@ -192,3 +321,41 @@ The first run downloads 25 quarters from the FDIC API (about 2–3 minutes) and 
 4. **Behavioural modelling changes the IRRBB picture.** Treating the low-beta core of deposits as long funding adds up to **$591B of economic value under +200 bps**, a hedge that an overnight contractual view ignores; it is smallest where uninsured balances dominate, since their stressed runoff is highest and Basel caps their core at 50%.
 
 Limitations: betas use total deposit cost (interest-bearing and non-interest-bearing together), the EVE figure uses Basel maturity caps rather than estimated decay curves, and runoff labels cannot separate depositor flight from deliberate balance-sheet shrinkage.
+
+---
+
+## Roadmap
+
+- [x] Full FDIC panel with YTD de-cumulation and FRED rates
+- [x] Bank cycle betas, WLS drivers and distributed-lag pass-through
+- [x] Out-of-time runoff early warning across the 2023 runs
+- [x] Basel NMD segmentation and EVE impact
+- [ ] Separate interest-bearing and non-interest-bearing deposit betas
+- [ ] Estimated deposit decay curves instead of Basel maturity caps
+- [ ] Asymmetric betas for the 2024-2025 cutting cycle
+- [ ] Link runoff stress to the BSSTE duration shock for a joint IRRBB + liquidity view
+
+---
+
+## FAQ
+
+**What is a deposit beta?**  
+The share of a policy-rate change that a bank passes to its depositors. A beta of 0.44 means that when the Fed raised rates by 525 bps, the average cost of deposits rose by about 230 bps.
+
+**Why do low-beta deposits matter for interest-rate risk?**  
+If deposits reprice slowly, they behave like long fixed-rate funding. When rates rise, the bank pays less than market rates on them, which offsets losses on its long assets. Treating them as overnight money ignores that hedge.
+
+**Why is the runoff model only modestly accurate?**  
+Balance sheets explain who is vulnerable, not who will be hit. The March 2023 runs were triggered by news, social media and contagion, none of which appears in a Call Report.
+
+---
+
+## Author
+
+<div align="center">
+
+**ElmasCore** &bull; *From Data to Systems*
+
+[![GitHub](https://img.shields.io/badge/GitHub-elm--as-181717?style=for-the-badge&logo=github)](https://github.com/elm-as)
+
+</div>
